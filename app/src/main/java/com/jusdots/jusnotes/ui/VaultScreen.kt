@@ -63,6 +63,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.jusdots.jusnotes.data.Note
 import com.jusdots.jusnotes.data.VaultFolder
 
@@ -127,7 +128,7 @@ fun VaultScreen(
             ) {
                 Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Text("FILE EXPLORER", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.1f), modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("FILE EXPLORER", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp), modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = { folderParent = null; folderName = ""; showNewFolder = true }) { Text("+ Folder") }
                     }
                     Text("Hold and drag folders to nest or reorganize", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f), modifier = Modifier.padding(start = 8.dp, bottom = 5.dp))

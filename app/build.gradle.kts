@@ -73,6 +73,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     kotlinOptions {
         // ponytail: keep release debuggable despite experimental APIs; debug already ok, release was killing build

@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 private data class WelcomePage(val eyebrow: String, val title: String, val body: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
 
@@ -71,7 +72,7 @@ fun OnboardingScreen(onComplete: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text("JUSNOTES  /  START HERE", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.1f), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Text("JUSNOTES  /  START HERE", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             TextButton(onClick = onComplete) { Text("Skip") }
         }
 
@@ -89,7 +90,7 @@ fun OnboardingScreen(onComplete: () -> Unit) {
                 label = "onboardingPage"
             ) { current ->
                 Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 24.dp)) {
-                    Text(current.eyebrow, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.2f), color = MaterialTheme.colorScheme.primary)
+                    Text(current.eyebrow, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp), color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(10.dp))
                     Text(current.title, style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.height(10.dp))
