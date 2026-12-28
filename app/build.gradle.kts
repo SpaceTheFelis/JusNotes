@@ -25,25 +25,36 @@ android {
         create("release") {
             // CI: secrets RELEASE_KEYSTORE_BASE64 -> app/release.keystore decoded in workflow
             // Local: use real keystore only if password env/property is provided, else fallback debug
-            val hasRealPass = System.getenv("RELEASE_KEYSTORE_PASSWORD") != null || project.findProperty("RELEASE_KEYSTORE_PASSWORD") != null
+            val realPass = listOf(
+                System.getenv("RELEASE_KEYSTORE_PASSWORD"),
+                project.findProperty("RELEASE_KEYSTORE_PASSWORD") as String?
+            ).firstOrNull { !it.isNullOrBlank() }
+            val realAlias = listOf(
+                System.getenv("RELEASE_KEY_ALIAS"),
+                project.findProperty("RELEASE_KEY_ALIAS") as String?
+            ).firstOrNull { !it.isNullOrBlank() } ?: "jusnotes"
+            val realKeyPass = listOf(
+                System.getenv("RELEASE_KEY_PASSWORD"),
+                project.findProperty("RELEASE_KEY_PASSWORD") as String?
+            ).firstOrNull { !it.isNullOrBlank() } ?: realPass
             val candidates = listOf(
                 file("jusnotes-release.jks"),
                 file("release.keystore"),
                 file("${System.getProperty("user.home")}/.keystores/jusnotes-release.jks")
             )
             val real = candidates.firstOrNull { it.exists() }
-            if (hasRealPass && real != null) {
+            if (realPass != null && real != null) {
                 storeFile = real
-                storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD") ?: (project.findProperty("RELEASE_KEYSTORE_PASSWORD") as String? ?: "")
-                keyAlias = System.getenv("RELEASE_KEY_ALIAS") ?: (project.findProperty("RELEASE_KEY_ALIAS") as String? ?: "jusnotes")
-                keyPassword = System.getenv("RELEASE_KEY_PASSWORD") ?: (project.findProperty("RELEASE_KEY_PASSWORD") as String? ?: "")
-            } else if (hasRealPass) {
+                storePassword = realPass
+                keyAlias = realAlias
+                keyPassword = realKeyPass
+            } else if (realPass != null) {
                 // CI decoded to app/release.keystore
                 val ciFile = file("release.keystore")
                 storeFile = if (ciFile.exists()) ciFile else file("${System.getProperty("user.home")}/.android/debug.keystore")
-                storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD") ?: (project.findProperty("RELEASE_KEYSTORE_PASSWORD") as String? ?: "")
-                keyAlias = System.getenv("RELEASE_KEY_ALIAS") ?: (project.findProperty("RELEASE_KEY_ALIAS") as String? ?: "jusnotes")
-                keyPassword = System.getenv("RELEASE_KEY_PASSWORD") ?: (project.findProperty("RELEASE_KEY_PASSWORD") as String? ?: "")
+                storePassword = realPass
+                keyAlias = realAlias
+                keyPassword = realKeyPass
             } else {
                 // fallback debug (local dev without real keystore env)
                 storeFile = file("${System.getProperty("user.home")}/.android/debug.keystore")
