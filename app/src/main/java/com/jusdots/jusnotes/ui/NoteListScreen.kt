@@ -113,7 +113,8 @@ fun NoteListScreen(
     onNoteClick: (Int) -> Unit,
     onMapNoteClick: (Int) -> Unit,
     onAddNoteClick: (NoteTab) -> Unit,
-    onSettingsClick: () -> Unit
+    onSettingsClick: () -> Unit,
+    onVaultClick: () -> Unit = {}
 ) {
     val notes by viewModel.notes.collectAsState()
     val mapNotes by viewModel.mapNotes.collectAsState()
@@ -126,6 +127,7 @@ fun NoteListScreen(
     val allTags by viewModel.allTags.collectAsState()
     val selectedTag by viewModel.selectedTag.collectAsState()
     val viewMode by viewModel.viewMode.collectAsState()
+    val allNotes by viewModel.allNonDeletedNotes.collectAsState()
     
     val scope = rememberCoroutineScope()
 
@@ -133,6 +135,7 @@ fun NoteListScreen(
     var isPillMenuExpanded by remember { mutableStateOf(false) }
     var showMapSelectionDialog by remember { mutableStateOf(false) }
     var noteToAddToMap by remember { mutableStateOf<Note?>(null) }
+    var showQuickSwitcher by remember { mutableStateOf(false) }
 
     val hasShownHints by viewModel.hasShownGestureHints.collectAsState()
     val isAnimationsEnabled by viewModel.isAnimationsEnabled.collectAsState()
@@ -272,8 +275,10 @@ fun NoteListScreen(
                                 var showSort by remember { mutableStateOf(false) }
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     val segItems = listOf(
+                                        Triple(Icons.Default.Search, "Quick switcher", { isPillMenuExpanded = false; showQuickSwitcher = true }),
                                         Triple(Icons.Default.Sort, "Sort • ${sortOrder.label}", { showSort = true }),
                                         Triple(if (viewMode == "grid") Icons.Default.ViewAgenda else Icons.Default.GridView, if (viewMode == "grid") "List view" else "Grid view", { viewModel.setViewMode(if (viewMode == "grid") "list" else "grid") }),
+                                        Triple(Icons.Default.FolderOpen, "Open Vault", { isPillMenuExpanded = false; onVaultClick() }),
                                         Triple(Icons.Default.Settings, "Settings", { isPillMenuExpanded = false; onSettingsClick() })
                                     )
                                     segItems.forEachIndexed { idx, triple ->
@@ -383,6 +388,14 @@ fun NoteListScreen(
                 showMapSelectionDialog = false
                 noteToAddToMap = null
             }
+        )
+    }
+
+    if (showQuickSwitcher) {
+        com.jusdots.jusnotes.ui.components.QuickSwitcherDialog(
+            notes = allNotes,
+            onOpen = onNoteClick,
+            onDismiss = { showQuickSwitcher = false }
         )
     }
 

@@ -30,6 +30,9 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE title = :title AND isDeleted = 0 LIMIT 1")
     suspend fun getNoteByTitle(title: String): Note?
 
+    @Query("UPDATE notes SET vaultFilePath = :path WHERE id = :id")
+    suspend fun updateVaultFilePath(id: Int, path: String?)
+
 
 
     @Query("SELECT * FROM notes WHERE id IN (:ids) AND isDeleted = 0")

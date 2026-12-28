@@ -8,10 +8,13 @@ import com.jusdots.jusnotes.data.AppDatabase
 import com.jusdots.jusnotes.data.Note
 import com.jusdots.jusnotes.data.NoteRepository
 import com.jusdots.jusnotes.data.SettingsManager
+import com.jusdots.jusnotes.data.VaultFolder
+import com.jusdots.jusnotes.data.VaultRepository
 import com.jusdots.jusnotes.network.ChatRequest
 import com.jusdots.jusnotes.network.Message
 import com.jusdots.jusnotes.network.NetworkModule
 import com.jusdots.jusnotes.utils.BackupUtils
+import com.jusdots.jusnotes.utils.MarkdownVaultStore
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -31,7 +34,9 @@ enum class SortOrder(val label: String) {
 class NoteViewModel(application: Application) : AndroidViewModel(application) {
     private val db = AppDatabase.getDatabase(application)
     private val repository = NoteRepository(db.noteDao())
+    private val vaultRepository = VaultRepository(db.folderDao())
     private val settingsManager = SettingsManager(application)
+    private val markdownVaultStore = MarkdownVaultStore(application)
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery
@@ -65,11 +70,19 @@ class NoteViewModel(application: Application) : AndroidViewModel(application) {
     val apiKey = settingsManager.apiKey.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val modelId = settingsManager.modelId.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "google/gemini-flash-1.5")
     val theme = settingsManager.themePref.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "Dark")
+    val accentColor = settingsManager.accentColor.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0xFFD7FF3F.toInt())
     val isAnimationsEnabled = settingsManager.isAnimationsEnabled.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     val storageUri = settingsManager.storageUri.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val vaultUri = settingsManager.vaultUri.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val hasShownGestureHints = settingsManager.hasShownGestureHints.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    val hasCompletedOnboarding = settingsManager.hasCompletedOnboarding
+        .map { it as Boolean? }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     
     val allNonDeletedNotes: StateFlow<List<Note>> = repository.getAllNotes()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val vaultFolders: StateFlow<List<VaultFolder>> = vaultRepository.observeFolders()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // ponytail: derive from single source — old code ran 3 identical SELECT * queries in parallel
@@ -188,9 +201,16 @@ class NoteViewModel(application: Application) : AndroidViewModel(application) {
 
     // Auto-cleanup policy: permanently delete trash typically older than 30 days
     init {
-        viewModelScope.launch {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val thirtyDaysAgo = System.currentTimeMillis() - (30L * 24 * 60 * 60 * 1000)
+            val markdownUri = settingsManager.vaultUri.first()
+            if (markdownUri != null) {
+                repository.getDeletedNotesSnapshot()
+                    .filter { (it.deletedTimestamp ?: Long.MAX_VALUE) < thirtyDaysAgo }
+                    .forEach { note -> note.vaultFilePath?.let { markdownVaultStore.delete(it, markdownUri) } }
+            }
             repository.permanentlyDeleteOldTrash(thirtyDaysAgo)
+            markdownUri?.let { syncAllMarkdown(it) }
         }
     }
 
@@ -224,12 +244,113 @@ class NoteViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsManager.saveStorageUri(uri) }
     }
 
+    fun setVaultUri(uri: String?) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            settingsManager.saveVaultUri(uri)
+            if (uri != null) syncAllMarkdown(uri)
+        }
+    }
+
+    fun refreshMarkdownVault() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            settingsManager.vaultUri.first()?.let { syncAllMarkdown(it) }
+        }
+    }
+
+    private suspend fun syncMarkdown(note: Note) {
+        val uri = settingsManager.vaultUri.first() ?: return
+        withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val path = markdownVaultStore.sync(note, uri, vaultRepository.getFoldersSnapshot())
+            if (path != null && path != note.vaultFilePath) repository.updateVaultFilePath(note.id, path)
+        }
+    }
+
+    private suspend fun removeMarkdown(note: Note) {
+        val path = note.vaultFilePath ?: return
+        settingsManager.vaultUri.first()?.let { markdownVaultStore.delete(path, it) }
+        repository.updateVaultFilePath(note.id, null)
+    }
+
+    private suspend fun syncAllMarkdown(uri: String) {
+        val folders = vaultRepository.getFoldersSnapshot()
+        withContext(kotlinx.coroutines.Dispatchers.IO) {
+            markdownVaultStore.ensureDirectories(uri, folders)
+            repository.getAllNotesSnapshot().filterNot { it.isSecret || it.isMap }.forEach { note ->
+                val external = markdownVaultStore.readExternalEdit(note, uri)
+                val current = if (external?.isEdited == true) {
+                    note.copy(content = external.content, lastModified = maxOf(System.currentTimeMillis(), external.modifiedAt)).also { repository.insertNote(it) }
+                } else note
+                val path = markdownVaultStore.sync(current, uri, folders)
+                if (path != null && path != current.vaultFilePath) repository.updateVaultFilePath(current.id, path)
+            }
+        }
+    }
+
     fun setHasShownGestureHints(shown: Boolean) {
         viewModelScope.launch { settingsManager.saveHasShownGestureHints(shown) }
     }
 
+    fun completeOnboarding() {
+        viewModelScope.launch { settingsManager.saveOnboardingCompleted(true) }
+    }
+
     fun setViewMode(mode: String) {
         viewModelScope.launch { settingsManager.saveViewMode(mode) }
+    }
+
+    fun createVaultFolder(name: String, parentId: Int?) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            vaultRepository.createFolder(name, parentId)
+            settingsManager.vaultUri.first()?.let { syncAllMarkdown(it) }
+        }
+    }
+
+    fun moveNoteToFolder(noteId: Int, folderId: Int?) {
+        viewModelScope.launch {
+            vaultRepository.moveNote(noteId, folderId)
+            repository.getNoteById(noteId)?.let { syncMarkdown(it) }
+        }
+    }
+
+    fun moveFolder(folderId: Int, parentId: Int?) {
+        if (folderId == parentId) return
+        viewModelScope.launch {
+            val folders = vaultRepository.getFoldersSnapshot().associateBy { it.id }
+            var ancestor = parentId
+            while (ancestor != null) {
+                if (ancestor == folderId) return@launch
+                ancestor = folders[ancestor]?.parentId
+            }
+            vaultRepository.moveFolder(folderId, parentId)
+            settingsManager.vaultUri.first()?.let { syncAllMarkdown(it) }
+        }
+    }
+
+    fun updateVaultFolder(folder: VaultFolder) {
+        if (folder.name.isBlank()) return
+        viewModelScope.launch { vaultRepository.updateFolder(folder); settingsManager.vaultUri.first()?.let { syncAllMarkdown(it) } }
+    }
+
+    fun deleteVaultFolder(folder: VaultFolder) {
+        viewModelScope.launch { vaultRepository.deleteFolder(folder); settingsManager.vaultUri.first()?.let { syncAllMarkdown(it) } }
+    }
+
+    fun exportNoteAsMarkdown(note: Note, uri: Uri, onResult: (Boolean) -> Unit = {}) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val safeTitle = note.title.ifBlank { "Untitled" }
+            val tagsBlock = if (note.tags.isEmpty()) "" else note.tags.joinToString(" ") { "#$it" } + "\n\n"
+            val markdown = "# $safeTitle\n\n$tagsBlock${note.content}"
+            val success = runCatching {
+                getApplication<Application>().contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(markdown) }
+                    ?: error("Could not open file")
+            }.isSuccess
+            withContext(kotlinx.coroutines.Dispatchers.Main) { onResult(success) }
+        }
+    }
+
+    fun setAccentColor(color: Int) {
+        viewModelScope.launch { settingsManager.saveAccentColor(color) }
     }
 
     fun backupNotes(onSuccess: () -> Unit, onError: (String) -> Unit) {
@@ -243,9 +364,10 @@ class NoteViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             val allNotes = repository.getAllNotesSnapshot()
+            val allFolders = vaultRepository.getFoldersSnapshot()
 
             val success = BackupUtils.exportNotesToDirectory(
-                getApplication(), uri, allNotes
+                getApplication(), uri, allNotes, allFolders
             )
 
             withContext(kotlinx.coroutines.Dispatchers.Main) {
@@ -333,7 +455,8 @@ class NoteViewModel(application: Application) : AndroidViewModel(application) {
         color: Int? = null,
         clearColor: Boolean = false,
         isMap: Boolean? = null,
-        mapItems: List<com.jusdots.jusnotes.data.MapItem>? = null
+        mapItems: List<com.jusdots.jusnotes.data.MapItem>? = null,
+        folderId: Int? = null
     ): Int {
         val now = System.currentTimeMillis()
         val note = if (id != null && id != -1) {
@@ -368,10 +491,13 @@ class NoteViewModel(application: Application) : AndroidViewModel(application) {
                 tags = tags ?: emptyList(),
                 color = color,
                 isMap = isMap ?: false,
-                mapItems = mapItems ?: emptyList()
+                mapItems = mapItems ?: emptyList(),
+                folderId = folderId
             )
         }
         val insertedId = repository.insertNote(note)
+        if (note.isSecret || note.isMap) removeMarkdown(note)
+        else syncMarkdown(note.copy(id = insertedId.toInt()))
         return if (id != null && id != -1) id else insertedId.toInt()
     }
 
@@ -441,7 +567,9 @@ class NoteViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleNoteSecretStatus(note: Note) {
         viewModelScope.launch {
-            repository.insertNote(note.copy(isSecret = !note.isSecret))
+            val updated = note.copy(isSecret = !note.isSecret, vaultFilePath = if (!note.isSecret) null else note.vaultFilePath)
+            repository.insertNote(updated)
+            if (updated.isSecret) removeMarkdown(note) else syncMarkdown(updated)
         }
     }
 
@@ -473,12 +601,18 @@ class NoteViewModel(application: Application) : AndroidViewModel(application) {
 
     fun permanentlyDeleteNote(note: Note) {
         viewModelScope.launch {
+            val uri = settingsManager.vaultUri.first()
+            if (uri != null && note.vaultFilePath != null) markdownVaultStore.delete(note.vaultFilePath, uri)
             repository.deleteNote(note)
         }
     }
 
     fun emptyTrash() {
         viewModelScope.launch {
+            val uri = settingsManager.vaultUri.first()
+            if (uri != null) repository.getDeletedNotesSnapshot().forEach { note ->
+                note.vaultFilePath?.let { markdownVaultStore.delete(it, uri) }
+            }
             repository.emptyTrash()
         }
     }
@@ -488,14 +622,16 @@ class NoteViewModel(application: Application) : AndroidViewModel(application) {
     fun duplicateNote(note: Note) {
         viewModelScope.launch {
             val now = System.currentTimeMillis()
-            repository.insertNote(
+            val id = repository.insertNote(
                 note.copy(
                     id = 0,
                     title = "${note.title} (Copy)",
                     timestamp = now,
-                    lastModified = now
+                    lastModified = now,
+                    vaultFilePath = null
                 )
             )
+            repository.getNoteById(id.toInt())?.let { syncMarkdown(it) }
         }
     }
 
@@ -503,12 +639,47 @@ class NoteViewModel(application: Application) : AndroidViewModel(application) {
 
     fun importNotes(uris: List<Uri>, onResult: (Int) -> Unit) {
         viewModelScope.launch {
-            val notes = BackupUtils.importNotesFromUris(getApplication(), uris)
-            if (notes.isNotEmpty()) {
-                repository.insertNotes(notes)
+            val imported = BackupUtils.importNotesFromUris(getApplication(), uris)
+            val folderIdMap = mutableMapOf<Int, Int>()
+            val foldersById = imported.folders.associateBy { it.id }
+            fun depth(folder: VaultFolder): Int {
+                var depth = 0
+                var parentId = folder.parentId
+                val seen = mutableSetOf(folder.id)
+                while (parentId != null && seen.add(parentId)) {
+                    val parent = foldersById[parentId] ?: break
+                    depth++
+                    parentId = parent.parentId
+                }
+                return depth
+            }
+            imported.folders.sortedBy(::depth).forEach { folder ->
+                val mappedParent = folder.parentId?.let(folderIdMap::get)
+                folderIdMap[folder.id] = vaultRepository.importFolder(folder, mappedParent)
+            }
+            if (imported.notes.isNotEmpty()) {
+                val firstPass = imported.notes.map { note ->
+                    note.copy(id = 0, folderId = note.folderId?.let(folderIdMap::get), linkedNoteIds = emptyList(), vaultFilePath = null)
+                }
+                val insertedIds = repository.insertNotes(firstPass).map { it.toInt() }
+                val noteIdMap = imported.notes.zip(insertedIds)
+                    .filter { (source, _) -> source.id != 0 }
+                    .associate { (source, newId) -> source.id to newId }
+                val linkedNotes = imported.notes.zip(insertedIds).map { (source, newId) ->
+                    source.copy(
+                        id = newId,
+                        folderId = source.folderId?.let(folderIdMap::get),
+                        linkedNoteIds = source.linkedNoteIds.mapNotNull(noteIdMap::get),
+                        vaultFilePath = null
+                    )
+                }
+                if (linkedNotes.any { it.linkedNoteIds.isNotEmpty() }) repository.insertNotes(linkedNotes)
+                settingsManager.vaultUri.first()?.let { syncAllMarkdown(it) }
+            } else if (imported.folders.isNotEmpty()) {
+                settingsManager.vaultUri.first()?.let { syncAllMarkdown(it) }
             }
             withContext(kotlinx.coroutines.Dispatchers.Main) {
-                onResult(notes.size)
+                onResult(imported.notes.size)
             }
         }
     }

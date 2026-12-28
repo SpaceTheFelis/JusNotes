@@ -30,7 +30,22 @@ data class Note(
     val tags: List<String> = emptyList(),
     val color: Int? = null,
     val isMap: Boolean = false,
-    val mapItems: List<MapItem> = emptyList()
+    val mapItems: List<MapItem> = emptyList(),
+    @ColumnInfo(index = true)
+    val folderId: Int? = null,
+    val vaultFilePath: String? = null
+)
+
+@Immutable
+@Entity(tableName = "vault_folders", indices = [androidx.room.Index(value = ["parentId"])])
+data class VaultFolder(
+    @PrimaryKey(autoGenerate = true)
+    val id: Int = 0,
+    val name: String,
+    val parentId: Int? = null,
+    val iconKey: String = "folder",
+    val sortOrder: Int = 0,
+    val createdAt: Long = System.currentTimeMillis()
 )
 
 @Immutable

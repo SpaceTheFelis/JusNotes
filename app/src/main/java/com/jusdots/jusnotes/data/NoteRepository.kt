@@ -21,6 +21,8 @@ class NoteRepository(private val noteDao: NoteDao) {
 
     suspend fun getNoteByTitle(title: String): Note? = noteDao.getNoteByTitle(title)
 
+    suspend fun updateVaultFilePath(id: Int, path: String?) = noteDao.updateVaultFilePath(id, path)
+
     suspend fun getNotesByIds(ids: List<Int>): List<Note> = noteDao.getNotesByIds(ids)
 
     suspend fun insertNote(note: Note): Long = noteDao.insertNote(note)
@@ -45,4 +47,6 @@ class NoteRepository(private val noteDao: NoteDao) {
      * Snapshot of all non-deleted notes. Used by backup and backlinks.
      */
     suspend fun getAllNotesSnapshot(): List<Note> = noteDao.getAllNotes().first()
+
+    suspend fun getDeletedNotesSnapshot(): List<Note> = noteDao.getDeletedNotes().first()
 }

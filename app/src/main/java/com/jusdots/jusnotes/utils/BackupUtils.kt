@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import com.jusdots.jusnotes.data.ChecklistItem
 import com.jusdots.jusnotes.data.Note
+import com.jusdots.jusnotes.data.VaultFolder
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import java.io.BufferedReader
@@ -20,7 +21,8 @@ object BackupUtils {
     fun exportNotesToDirectory(
         context: Context,
         uriString: String,
-        notes: List<Note>
+        notes: List<Note>,
+        folders: List<VaultFolder> = emptyList()
     ): Boolean {
         return try {
             val rootUri = Uri.parse(uriString)
@@ -41,7 +43,7 @@ object BackupUtils {
             val jsonFileName = "backup_manifest.json"
             val jsonFile = backupDir.createFile("application/json", jsonFileName)
             jsonFile?.let { file ->
-                val manifest = BackupManifest(notes = notes)
+                val manifest = BackupManifest(notes = notes, folders = folders)
                 context.contentResolver.openOutputStream(file.uri)?.use { outputStream ->
                     outputStream.write(gson.toJson(manifest).toByteArray())
                 }
@@ -83,8 +85,9 @@ object BackupUtils {
      * Import notes from a list of file URIs. Supports .txt, .md, and .json files.
      * Returns a list of Note objects ready for insertion.
      */
-    fun importNotesFromUris(context: Context, uris: List<Uri>): List<Note> {
+    fun importNotesFromUris(context: Context, uris: List<Uri>): ImportData {
         val notes = mutableListOf<Note>()
+        val folders = linkedMapOf<Int, VaultFolder>()
         for (uri in uris) {
             try {
                 val fileName = getFileName(context, uri) ?: "Untitled"
@@ -93,7 +96,9 @@ object BackupUtils {
 
                 when (extension) {
                     "json" -> {
-                        notes.addAll(parseJsonBackup(content))
+                        val imported = parseJsonBackup(content)
+                        notes.addAll(imported.notes)
+                        imported.folders.forEach { folders.putIfAbsent(it.id, it) }
                     }
                     "md", "txt" -> {
                         val title = fileName.substringBeforeLast('.')
@@ -128,25 +133,25 @@ object BackupUtils {
                 e.printStackTrace()
             }
         }
-        return notes
+        return ImportData(notes, folders.values.toList())
     }
 
-    private fun parseJsonBackup(json: String): List<Note> {
+    private fun parseJsonBackup(json: String): ImportData {
         return try {
             // Try BackupManifest format first
             val manifest = gson.fromJson(json, BackupManifest::class.java)
-            manifest.notes.map { note ->
-                // Reset IDs so they get auto-generated
-                note.copy(id = 0, isDeleted = false, deletedTimestamp = null)
+            val importedNotes = manifest.notes.orEmpty().map { note ->
+                note.copy(isDeleted = false, deletedTimestamp = null, vaultFilePath = null)
             }
+            ImportData(importedNotes, manifest.folders.orEmpty())
         } catch (e: Exception) {
             try {
                 // Try raw list of notes — R8-safe via getParameterized
                 val listType = TypeToken.getParameterized(List::class.java, Note::class.java).type
                 val notes: List<Note> = gson.fromJson(json, listType)
-                notes.map { it.copy(id = 0) }
+                ImportData(notes.map { it.copy(folderId = null, vaultFilePath = null) }, emptyList())
             } catch (e2: Exception) {
-                emptyList()
+                ImportData(emptyList(), emptyList())
             }
         }
     }
@@ -169,6 +174,9 @@ object BackupUtils {
     }
 
     data class BackupManifest(
-        val notes: List<Note>
+        val notes: List<Note> = emptyList(),
+        val folders: List<VaultFolder>? = emptyList()
     )
+
+    data class ImportData(val notes: List<Note>, val folders: List<VaultFolder>)
 }

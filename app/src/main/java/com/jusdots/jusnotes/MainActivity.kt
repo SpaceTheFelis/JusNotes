@@ -38,18 +38,24 @@ class MainActivity : FragmentActivity() {
         setContent {
             val viewModel: NoteViewModel = viewModel()
             val theme by viewModel.theme.collectAsState()
+            val accentColor by viewModel.accentColor.collectAsState()
+            val onboardingComplete by viewModel.hasCompletedOnboarding.collectAsState()
             val isDarkTheme = when (theme) {
                 "Light" -> false
                 "Dark" -> true
                 else -> androidx.compose.foundation.isSystemInDarkTheme()
             }
 
-            JusNotesTheme(theme = theme, darkTheme = isDarkTheme) {
-                val navController = rememberNavController()
-                
+            JusNotesTheme(theme = theme, darkTheme = isDarkTheme, accentColor = accentColor) {
+                if (onboardingComplete == null) {
+                    com.jusdots.jusnotes.ui.OnboardingLoadingScreen()
+                } else {
+                    val navController = rememberNavController()
+                    val startDestination = remember { if (onboardingComplete == true) "list" else "onboarding" }
+
                 NavHost(
                     navController = navController,
-                    startDestination = "list",
+                    startDestination = startDestination,
                     modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
                     enterTransition = {
                         slideIntoContainer(
@@ -76,13 +82,43 @@ class MainActivity : FragmentActivity() {
                         )
                     }
                 ) {
+                    composable("onboarding") {
+                        com.jusdots.jusnotes.ui.OnboardingScreen(
+                            onComplete = {
+                                viewModel.completeOnboarding()
+                                navController.navigate("list") {
+                                    popUpTo("onboarding") { inclusive = true }
+                                    launchSingleTop = true
+                                }
+                            }
+                        )
+                    }
                     composable("list") {
                         NoteListScreen(
                             viewModel = viewModel,
                             onNoteClick = { id -> navController.navigate("editor/$id") { launchSingleTop = true } },
                             onMapNoteClick = { id -> navController.navigate("map/$id") { launchSingleTop = true } },
                             onAddNoteClick = { tab -> navController.navigate("editor/-1?initialTab=${tab.name}") { launchSingleTop = true } },
-                            onSettingsClick = { navController.navigate("settings") { launchSingleTop = true } }
+                            onSettingsClick = { navController.navigate("settings") { launchSingleTop = true } },
+                            onVaultClick = { navController.navigate("vault") { launchSingleTop = true } }
+                        )
+                    }
+                    composable("vault") {
+                        com.jusdots.jusnotes.ui.VaultScreen(
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() },
+                            onOpenNote = { id -> navController.navigate("editor/$id") { launchSingleTop = true } },
+                            onCreateNote = { folderId, templateKey ->
+                                navController.navigate("editor/-1?initialTab=NOTES&folderId=${folderId ?: -1}&templateKey=$templateKey") { launchSingleTop = true }
+                            },
+                            onOpenGraph = { navController.navigate("graph") { launchSingleTop = true } }
+                        )
+                    }
+                    composable("graph") {
+                        com.jusdots.jusnotes.ui.KnowledgeGraphScreen(
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() },
+                            onOpenNote = { id -> navController.navigate("editor/$id") { launchSingleTop = true } }
                         )
                     }
                     composable("settings") {
@@ -113,22 +149,28 @@ class MainActivity : FragmentActivity() {
                         )
                     }
                     composable(
-                        route = "editor/{noteId}?initialTab={initialTab}",
+                        route = "editor/{noteId}?initialTab={initialTab}&folderId={folderId}&templateKey={templateKey}",
                         arguments = listOf(
                             navArgument("noteId") { type = NavType.IntType },
-                            navArgument("initialTab") { type = NavType.StringType; defaultValue = "NOTES" }
+                            navArgument("initialTab") { type = NavType.StringType; defaultValue = "NOTES" },
+                            navArgument("folderId") { type = NavType.IntType; defaultValue = -1 },
+                            navArgument("templateKey") { type = NavType.StringType; defaultValue = "blank" }
                         )
                     ) { backStackEntry ->
                         val noteId = backStackEntry.arguments?.getInt("noteId")
                         val initialTab = backStackEntry.arguments?.getString("initialTab") ?: "NOTES"
+                        val folderId = backStackEntry.arguments?.getInt("folderId")?.takeIf { it >= 0 }
+                        val templateKey = backStackEntry.arguments?.getString("templateKey") ?: "blank"
                         NoteEditorScreen(
                             viewModel = viewModel,
                             noteId = noteId,
                             initialTab = initialTab,
+                            folderId = folderId,
+                            initialTemplate = templateKey,
                             onBack = { navController.popBackStack() },
-                            onImageClick = { uri -> 
+                            onImageClick = { uri ->
                                 val encodedUri = java.net.URLEncoder.encode(uri, "UTF-8")
-                                navController.navigate("image_viewer/$encodedUri") 
+                                navController.navigate("image_viewer/$encodedUri")
                             },
                             onNavigateToNote = { linkedNoteId ->
                                 navController.navigate("editor/$linkedNoteId") { launchSingleTop = true }
@@ -154,12 +196,12 @@ class MainActivity : FragmentActivity() {
                         val noteId = backStackEntry.arguments?.getInt("noteId") ?: -1
                         val allNotes by viewModel.allNonDeletedNotes.collectAsState(initial = emptyList())
                         val note = allNotes.find { it.id == noteId }
-                        
+
                         NoteMapScreen(
                             noteId = noteId,
                             viewModel = viewModel,
                             mapItems = note?.mapItems ?: emptyList(),
-                            onMapItemsChange = { items -> 
+                            onMapItemsChange = { items ->
                                 viewModel.updateMapItems(noteId, items)
                             },
                             onNavigateToNote = { linkedNoteId ->
@@ -169,7 +211,8 @@ class MainActivity : FragmentActivity() {
                         )
                     }
                 }
+                }
             }
         }
     }
-}
+}

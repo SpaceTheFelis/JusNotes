@@ -48,7 +48,9 @@
 
 | Area | What you get |
 |---|---|
-| 🗺️ **Maps, not folders** | `Note(isMap=true)` + `mapItems` + `linkedNoteIds` / `[[Wiki]]`. Spatial canvas with drag. |
+| 🗂️ **Local Vault** | Nested folders, breadcrumbs, folder icons, drag-to-nest organization, move/duplicate notes, quick switcher, and offline Markdown autosync to a selected directory. |
+| 🕸️ **Maps & knowledge graph** | Spatial `NoteMap` canvas plus a graph view built from `[[Wiki]]` links, with backlinks in the editor. |
+| 🧩 **Templates** | Blank, study, journal, project, and task note starters. |
 | ✅ **Checklists** | `isChecklist + List<ChecklistItem>` with `reorderable 2.4.1`. Type `[] ` to convert. Now visible on **homescreen (NOTES)** and filtered in **CHECKLISTS** tab. |
 | ✍️ **Markdown** | Block renderer — headings, bold/italic/strike, code, tables, quotes, checklists, `![image](uri)`. Off-main-thread parsing for large docs. |
 | 🖼️ **Images** | `images: List<String>` uris, Coil 2.5.0 with `size(800)` — viewport-aware decode. Camera + picker → `![alt](content://…)` embed. |

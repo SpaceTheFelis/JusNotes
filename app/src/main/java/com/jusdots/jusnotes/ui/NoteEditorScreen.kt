@@ -134,12 +134,15 @@ fun NoteEditorScreen(
     viewModel: NoteViewModel,
     noteId: Int?,
     initialTab: String = "NOTES",
+    folderId: Int? = null,
+    initialTemplate: String = "blank",
     onBack: () -> Unit,
     onImageClick: (String) -> Unit,
     onNavigateToNote: ((Int) -> Unit)? = null
 ) {
-    var title by remember { mutableStateOf("") }
-    var content by remember { mutableStateOf(TextFieldValue("")) }
+    val template = remember(initialTemplate) { noteTemplate(initialTemplate) }
+    var title by remember(initialTemplate) { mutableStateOf(template.title) }
+    var content by remember(initialTemplate) { mutableStateOf(TextFieldValue(template.content)) }
     var images by remember { mutableStateOf<List<String>>(emptyList()) }
     var isChecklist by remember { mutableStateOf(initialTab == "CHECKLISTS") }
     val checklist = remember { mutableStateListOf<ChecklistItem>() }
@@ -354,7 +357,8 @@ fun NoteEditorScreen(
             color = noteColor,
             clearColor = noteColor == null && currentNoteId != null && currentNoteId != -1,
             isMap = isMap,
-            mapItems = mapItems
+            mapItems = mapItems,
+            folderId = folderId
         )
         if (currentNoteId == null || currentNoteId == -1) {
             currentNoteId = newId
@@ -503,7 +507,8 @@ fun NoteEditorScreen(
                     color = noteColor,
                     clearColor = noteColor == null && currentNoteId != null && currentNoteId != -1,
                     isMap = isMap,
-                    mapItems = mapItems
+                    mapItems = mapItems,
+                    folderId = folderId
                 )
                 onBack()
             }
@@ -875,7 +880,8 @@ fun NoteEditorScreen(
                                         color = noteColor,
                                         clearColor = noteColor == null && currentNoteId != null && currentNoteId != -1,
                                         isMap = isMap,
-                                        mapItems = mapItems
+                                        mapItems = mapItems,
+                                        folderId = folderId
                                     )
                                     Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
                                 }
@@ -1151,7 +1157,8 @@ fun NoteEditorScreen(
                                                     tags = tags,
                                                     color = noteColor,
                                                     isMap = isMap,
-                                                    mapItems = mapItems
+                                                    mapItems = mapItems,
+                                                    folderId = folderId
                                                 )
                                                 // 2. Add this note to the selected map
                                                 if (nid != -1 && nid !in mapNote.linkedNoteIds) {

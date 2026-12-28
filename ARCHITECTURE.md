@@ -25,7 +25,9 @@ app/src/main/java/com/jusdots/jusnotes/
 │   ├── Note.kt                   @Entity(notes) + ChecklistItem + MapItem, indices on timestamp/lastModified/isSecret/isPinned/isDeleted
 │   ├── Converters.kt             List<String> ↔ JSON, ChecklistItem/MapItem lists
 │   ├── NoteDao.kt                Flow<List<Note>> + suspend getById/title/ids, softDelete/restore, purge, insert
-│   ├── AppDatabase.kt            RoomDatabase v10, fallbackToDestructiveMigration, singleton getDatabase()
+│   ├── AppDatabase.kt            RoomDatabase v12, v10→11→12 migrations, singleton getDatabase()
+│   ├── VaultFolderDao.kt         Nested folder tree, moves, and icon/name updates
+│   ├── VaultRepository.kt        Vault folder operations
 │   ├── NoteRepository.kt         thin wrapper over Dao (getAllNotes, getPinnedNotes, getDeletedNotes, getNoteById…)
 │   └── SettingsManager.kt        DataStore<Preferences> — API_KEY, MODEL_ID, THEME, ANIMATIONS_ENABLED, STORAGE_URI, HAS_SHOWN_GESTURE_HINTS, VIEW_MODE (Flow + save*)
 ├── ui/
@@ -33,6 +35,8 @@ app/src/main/java/com/jusdots/jusnotes/
 │   ├── NoteListScreen.kt         LazyColumn (list) vs LazyVerticalStaggeredGrid(2) (grid), swipe actions, segmented cards, NoteItem + GridNoteItem
 │   ├── NoteEditorScreen.kt       ~40 remember states, checklist↔text toggle, color/tags/lock/pin/duplicate/AI/image, pill menu
 │   ├── NoteMapScreen.kt          map canvas, mapItems (x,y), drag, link
+│   ├── VaultScreen.kt            nested tree, breadcrumbs, local Markdown file list, templates
+│   ├── KnowledgeGraphScreen.kt   graph built from note links
 │   ├── SettingsScreen.kt         segmented groups (Vault/Appearance/Intelligence/Storage/Help), inline editors
 │   ├── TrashScreen.kt            soft-deleted list, restore/permanent/empty
 │   ├── SecretNotesScreen.kt      biometric-gated list
@@ -100,7 +104,7 @@ All screens share pill layout; editor/map pass `currentNoteId` / `Note`.
 ## 5. Key Decisions & Constraints
 
 - **No DI** — `ViewModel` manually `AppDatabase.getDatabase(app) + NoteRepository + SettingsManager`. Trivial to test via `FakeDao` but not done.
-- **Maps replace folders** — prior folder code removed; grep `isMap`/`linkedNoteIds`/`mapItems` before assuming folder exists. `Note.isMap` + `MapItem` is the canvas.
+- **Maps and vault folders are separate** — `Note.isMap` + `MapItem` powers spatial maps; `VaultFolder` + `Note.folderId` powers the nested file tree. The Markdown mirror uses a user-selected SAF directory and skips secret notes.
 - **Trash is soft-delete** — `isDeleted` + `deletedTimestamp`; queries exclude deleted; purge is time-based, not count-based.
 - **Compose only** — no Views, no XML layouts besides `themes.xml`. `kotlin.code.style=official`, `nonTransitiveRClass=true`.
 - **Release signing** — `signingConfigs.release` uses `~/.android/debug.keystore` (so CI can `assembleRelease` without secrets); `isMinifyEnabled + isShrinkResources` with near-empty `proguard-rules.pro` — R8 will strip reflection if you add it, keep rules needed.

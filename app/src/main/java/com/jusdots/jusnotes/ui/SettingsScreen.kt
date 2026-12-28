@@ -10,6 +10,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
@@ -25,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
                     import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -32,6 +34,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.absoluteValue
+import com.jusdots.jusnotes.BuildConfig
+import com.jusdots.jusnotes.utils.MeowSound
 
 private val GroupLargeCorner = 28.dp
 private val GroupSmallCorner = 6.dp
@@ -55,8 +59,10 @@ fun SettingsScreen(
     val currentApiKey by viewModel.apiKey.collectAsState()
     val currentModelId by viewModel.modelId.collectAsState()
     val currentTheme by viewModel.theme.collectAsState()
+    val accentColor by viewModel.accentColor.collectAsState()
     val animationsEnabledPref by viewModel.isAnimationsEnabled.collectAsState()
     val currentStorageUri by viewModel.storageUri.collectAsState()
+    val currentVaultUri by viewModel.vaultUri.collectAsState()
     val deletedNotes by viewModel.deletedNotes.collectAsState()
     val secretNotes by viewModel.secretNotes.collectAsState()
 
@@ -76,6 +82,7 @@ fun SettingsScreen(
     // reveal flags for inline editors
     var showAiFields by remember { mutableStateOf(false) }
     var showStorageDetails by remember { mutableStateOf(false) }
+    var versionTapCount by remember { mutableIntStateOf(0) }
 
     val outerBg = MaterialTheme.colorScheme.background
     val cardBg = MaterialTheme.colorScheme.surfaceContainer
@@ -91,6 +98,19 @@ fun SettingsScreen(
                     it, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
             } catch (_: Exception) {}
+        }
+    }
+
+    val vaultPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        uri?.let {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    it, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            } catch (_: Exception) {}
+            viewModel.setVaultUri(it.toString())
         }
     }
 
@@ -161,16 +181,22 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                Text("Theme", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Theme · community palettes", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     val themeOptions = listOf(
                                         ThemeData("System", Color(0xFF6750A4), Color(0xFFF3EDF7)),
                                         ThemeData("Material You", Color(0xFF4285F4), Color(0xFFFBBC05)),
                                         ThemeData("Light", Color(0xFF6650A4), Color.White),
-                                        ThemeData("Dark", Color(0xFFD0BCFF), Color(0xFF1C1B1F))
+                                        ThemeData("Dark", Color(0xFFD7FF3F), Color(0xFF111111)),
+                                        ThemeData("Nothing OS", Color(0xFFD7FF3F), Color(0xFF090909)),
+                                        ThemeData("Liquid Glass", Color(0xFF9DBFFF), Color(0xFF10151D)),
+                                        ThemeData("Catppuccin", Color(0xFFCBA6F7), Color(0xFF1E1E2E)),
+                                        ThemeData("Gruvbox", Color(0xFFB8BB26), Color(0xFF282828)),
+                                        ThemeData("Nord", Color(0xFF88C0D0), Color(0xFF2E3440)),
+                                        ThemeData("Everforest", Color(0xFFA7C080), Color(0xFF2D353B))
                                     )
                                     themeOptions.forEach { data ->
                                         ThemeSquircleCard(
@@ -180,9 +206,36 @@ fun SettingsScreen(
                                             isSelected = selectedTheme == data.name,
                                             onClick = {
                                                 selectedTheme = data.name
+                                                viewModel.setAccentColor(data.primary.toArgb())
                                                 viewModel.saveSettings(apiKey, modelId, data.name, animationsEnabled)
                                             }
                                         )
+                                    }
+                                }
+                                Text("Accent", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    listOf(
+                                        0xFFD7FF3F.toInt(), 0xFF62D9C7.toInt(), 0xFF8EA8FF.toInt(),
+                                        0xFFFF8C69.toInt(), 0xFFE5A8FF.toInt(), 0xFFF2F2F2.toInt()
+                                    ).forEach { swatch ->
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(swatch))
+                                                .then(
+                                                    if (accentColor == swatch) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                                    else Modifier
+                                                )
+                                                .clickable { viewModel.setAccentColor(swatch) },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (accentColor == swatch) Icon(Icons.Default.Check, "Selected accent", tint = Color(0xFF111111), modifier = Modifier.size(17.dp))
+                                        }
                                     }
                                 }
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.14f))
@@ -266,6 +319,12 @@ fun SettingsScreen(
                                     if (currentStorageUri != null) "Tap to change" else "Choose directory",
                                     { storagePicker.launch(null) }
                                 ),
+                                SegmentRowData(
+                                    Icons.Default.Description,
+                                    if (currentVaultUri != null) "Markdown vault" else "Set Markdown vault",
+                                    if (currentVaultUri != null) "Auto-save notes as local .md files" else "Choose a local vault directory",
+                                    { vaultPicker.launch(null) }
+                                ),
                                 SegmentRowData(Icons.Default.Backup, "Backup now", "Exports .json to chosen folder", {
                                     if (currentStorageUri == null) {
                                         Toast.makeText(context, "Set a backup folder first", Toast.LENGTH_SHORT).show()
@@ -290,6 +349,14 @@ fun SettingsScreen(
                                 maxLines = 1
                             )
                         }
+                        if (currentVaultUri != null) {
+                            Text(
+                                "Markdown autosync is on · ${currentVaultUri!!.take(64)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                maxLines = 1
+                            )
+                        }
 
                         // ── Help ────────────────────────
                         SectionLabel("Help")
@@ -300,6 +367,22 @@ fun SettingsScreen(
                         )
 
                         Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            "JusNotes · ${BuildConfig.VERSION_NAME}",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    versionTapCount += 1
+                                    if (versionTapCount >= 7) {
+                                        versionTapCount = 0
+                                        MeowSound.play()
+                                    }
+                                }
+                                .padding(vertical = 8.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
                         Box(
                             modifier = Modifier.fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
@@ -500,8 +583,8 @@ fun ThemeSquircleCard(
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = name,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-            maxLines = 1,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+            maxLines = 2,
             color = if (isSelected) primaryColor else MaterialTheme.colorScheme.onSurface
         )
     }
